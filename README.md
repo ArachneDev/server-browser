@@ -1,34 +1,49 @@
-# app-starter
+# server-browser
 
-The template every new ArachneDev app repo is created from. It builds as is and passes the shared pipeline; edit `server.js` and keep the README sections below true.
+A Chrome that Claude and the owner share on the home server, started only when needed. Claude starts it, works in it and keeps it alive; the owner watches or takes over in the browser at the app's address (noVNC), for example to sign in. Everything stays behind Cloudflare Access.
 
-`.github/ISSUE_TEMPLATE/new-app.yml` is the hosting request form for this template repo only; it is removed from new repos.
+A small controller (`app/ctl.py`, Python standard library) always runs behind Caddy. Xvfb, x11vnc, websockify and Chrome run only between a start and a stop:
 
-New here? [docs/developer-guide.md](docs/developer-guide.md) takes you from a repo request to a live release.
+| Request | What it does |
+|---|---|
+| `GET /` | Start page: Start, Stop, open the viewer |
+| `GET /vnc.html?path=websockify&autoconnect=1&resize=remote` | The noVNC viewer |
+| `GET /healthz` | `ok <version>`, whether or not Chrome runs |
+| `GET /ctl/status` | `{"running", "viewers", "idle_stop_in", "hard_stop_in"}` (seconds) |
+| `POST /ctl/start` | Starts Chrome (about 1 s), or counts as a keepalive if it runs |
+| `POST /ctl/keepalive` | Pushes both stops back; `409` if Chrome is not running |
+| `POST /ctl/stop` | Stops Chrome and the display |
+
+Chrome stops by itself after `IDLE_MINUTES` (15) with no connected viewer and no start or keepalive, and at the latest `MAX_MINUTES` (60) after the last start or keepalive. The profile in `/profile` keeps sign-ins between runs.
 
 ## Port
 
-3000 (the `PORT` variable overrides it). The only route besides `/` is `/healthz`, which returns `ok <version>`, the `VERSION` build argument.
+3000 (the `PORT` variable overrides it). Caddy listens there and sends `/`, `/healthz` and `/ctl/*` to the controller on 127.0.0.1:8081, `/websockify` to websockify on 127.0.0.1:6081, and the rest to the noVNC files. x11vnc listens on 127.0.0.1:5900 only, with no password: Cloudflare Access is the lock.
 
 ## Volumes
 
-None. The example writes nothing. List every path the app must keep, so the host can mount and back it up.
+- `/profile`: Chrome's profile (cookies, sign-ins, history). Keep it and back it up like a password store.
 
 ## Dependencies
 
-None. List every external service (database, API, bot token) the app calls.
+None inside the platform. Chrome needs outbound HTTPS (443) and HTTP (80) to browse.
 
 ## Memory
 
-Peak about 57 MB of resident memory under load (3000 `/healthz` requests, 20 at a time) and about 16 MB idle [Local test, Node 22 on Alpine, 64 MB limit]. The pipeline default of 512m is plenty. Replace this with your own app's measured peak, and pass it as `memory` (peak plus 25 to 50 percent) if you want a tighter limit.
+About 80 MB with Chrome stopped (20 MB anonymous). With Chrome on `about:blank` about 230 MB anonymous, with one article page about 300 MB anonymous plus about 100 MB page cache [local test, Podman, `--read-only --cap-drop=all --userns=auto`, 2026-12-16]. More tabs cost more. Set the stack's `memory` to `1536m`: room for a few tabs, and a runaway page is stopped by the limit instead of the host.
+
+## Exceptions to the hardened runtime
+
+- **Chrome runs with `--no-sandbox`.** Its own sandbox needs to create namespaces, which the container's dropped capabilities and `NoNewPrivileges` forbid (tested: "Zygote process exited prematurely ... (namespace sandbox)"). The container itself is the sandbox: read-only root, no capabilities, its own user namespace, its own Linux user. Set `CHROME_FLAGS` to drop the flag where namespaces are allowed.
+- **`tini` is the entrypoint**, to reap the processes Chrome leaves behind; without it they stay as zombies.
 
 ## Secrets
 
-The app reads them from `/run/secrets/app.json`, a JSON object (see `ci/app.json` for the shape). It passes each value to the code that needs it and never copies it into the environment. A missing file or key stops the app at start-up with `startup error: ...`. `ci/app.json` holds fake values for the pipeline's contract test only.
+None.
 
 ## CI
 
-`.github/workflows/release.yml` calls the shared build in `ArachneDev/app-pipeline`: pull requests build, scan and run the contract test; a version tag such as `v1.0.0` also pushes the image to ghcr.io.
+`.github/workflows/release.yml` calls the shared build in `ArachneDev/app-pipeline`: pull requests build, scan and run the contract test; a version tag such as `v1.0.0` also pushes the image to ghcr.io, and moves `:prod` after the owner approves the `production` deployment.
 
 ## Before the first commit
 
