@@ -1,16 +1,7 @@
 #!/usr/bin/env python3
 """On-demand Chrome: Caddy in front, this controller behind it on 127.0.0.1:8081.
 
-  GET  /              start page (Start, Stop, open the viewer)
-  GET  /healthz       "ok <version>", whether or not the browser runs
-  GET  /ctl/status    {"running": ..., "idle_stop_in": s, "hard_stop_in": s}
-  POST /ctl/start     start the browser, or count as a keepalive if it runs
-  POST /ctl/keepalive push back both stops
-  POST /ctl/stop      stop it
-
-The browser stops by itself after IDLE_MINUTES with no VNC viewer and no
-start or keepalive, and at most MAX_MINUTES after the last start or keepalive.
-Standard library only.
+The routes and the auto-stop rules are in the README's table. Standard library only.
 """
 import glob
 import json
@@ -52,7 +43,8 @@ def vnc_viewers():
             with open(path) as f:
                 next(f)
                 for line in f:
-                    local, state = line.split()[1], line.split()[3]
+                    fields = line.split()
+                    local, state = fields[1], fields[3]
                     if state == "01" and int(local.split(":")[1], 16) == VNC_PORT:
                         n += 1
         except OSError:
@@ -66,10 +58,14 @@ def spawn(argv, **kw):
     return p
 
 
-def start():
+def touch():
+    """A start or keepalive: push back both stops."""
     global last_touch, last_active
-    now = time.time()
-    last_touch = last_active = now
+    last_touch = last_active = time.time()
+
+
+def start():
+    touch()
     if running():
         return
     stop()
@@ -110,6 +106,12 @@ def stop():
             p.wait()
     procs.clear()
     log("browser stopped")
+
+
+def keepalive():
+    if not running():
+        return 409, {"running": False, "error": "not running; POST /ctl/start"}
+    touch()
 
 
 def status():
@@ -176,18 +178,12 @@ class Handler(BaseHTTPRequestHandler):
         self._send(404, {"error": "not found"})
 
     def do_POST(self):
-        global last_touch, last_active
-        action = {"/ctl/start": start, "/ctl/stop": stop}.get(self.path)
+        action = {"/ctl/start": start, "/ctl/stop": stop, "/ctl/keepalive": keepalive}.get(self.path)
+        if not action:
+            return self._send(404, {"error": "not found"})
         with lock:
-            if self.path == "/ctl/keepalive":
-                if not running():
-                    return self._send(409, {"running": False, "error": "not running; POST /ctl/start"})
-                last_touch = last_active = time.time()
-            elif action:
-                action()
-            else:
-                return self._send(404, {"error": "not found"})
-            self._send(200, status())
+            # An action returns (code, body) only when it refuses.
+            self._send(*(action() or (200, status())))
 
     def log_message(self, fmt, *args):
         if self.path != "/healthz":
