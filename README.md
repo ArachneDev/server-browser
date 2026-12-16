@@ -22,7 +22,7 @@ Chrome stops by itself after `IDLE_MINUTES` (15) with no connected viewer and no
 
 ## Volumes
 
-- `/profile`: Chrome's profile (cookies, sign-ins, history). Keep it and back it up like a password store.
+- `/profile`: Chrome's profile (cookies, sign-ins, history). It is not backed up: signing in again is the restore. Treat it like a password store all the same.
 
 ## Dependencies
 
