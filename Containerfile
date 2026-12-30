@@ -1,7 +1,7 @@
 # Chrome on a virtual display, started on demand. A small controller (app/ctl.py) and Caddy stay up;
 # Xvfb, x11vnc, websockify and Chrome run only between /ctl/start and /ctl/stop.
 # The pipeline passes VERSION (the release tag); /healthz returns it.
-FROM docker.io/library/debian:trixie-slim@sha256:ab3b3c8c5159eebfca4376430132d53c4d425f869c765ecbe47177a030da575d
+FROM docker.io/library/debian:trixie-slim@sha256:faa19aad47c2bab02ff384beff2e98af8a452d6a089015a639b502e123d48979
 RUN apt-get update \
  && apt-get install -y --no-install-recommends ca-certificates curl \
       caddy python3 tini xvfb x11vnc novnc python3-websockify fonts-dejavu-core fonts-noto-color-emoji \
